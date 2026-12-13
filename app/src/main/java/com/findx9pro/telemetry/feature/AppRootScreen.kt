@@ -1,0 +1,1239 @@
+package com.findx9pro.telemetry.feature
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.findx9pro.telemetry.CalibrationUiState
+import com.findx9pro.telemetry.LiveBatteryT1
+import com.findx9pro.telemetry.LiveImuT1
+import com.findx9pro.telemetry.LiveLightT1
+import com.findx9pro.telemetry.ThemeMode
+import com.findx9pro.telemetry.core.analytics.OtaDiffReport
+import com.findx9pro.telemetry.core.analytics.RuleAlertEvent
+import com.findx9pro.telemetry.core.capability.DeviceCapabilityManifest
+import com.findx9pro.telemetry.core.collectors.DisplayUsageSnapshot
+import com.findx9pro.telemetry.core.collectors.LiveAcousticSnapshot
+import com.findx9pro.telemetry.core.collectors.LiveGnssSnapshot
+import com.findx9pro.telemetry.core.collectors.LiveRadioSnapshot
+import com.findx9pro.telemetry.core.collectors.ShizukuSocSnapshot
+import com.findx9pro.telemetry.core.database.entity.CapabilitySnapshotEntity
+import com.findx9pro.telemetry.core.database.entity.MetricRegistryEntity
+import com.findx9pro.telemetry.core.designsystem.AppleHaptics
+import com.findx9pro.telemetry.core.designsystem.AppleShapes
+import com.findx9pro.telemetry.core.designsystem.AppleTheme
+import com.findx9pro.telemetry.core.designsystem.AppleTypography
+import com.findx9pro.telemetry.core.designsystem.components.AppleCorrelationMatrix
+import com.findx9pro.telemetry.core.designsystem.components.AppleGnssSkyPlot
+import com.findx9pro.telemetry.core.designsystem.components.AppleGroupedSection
+import com.findx9pro.telemetry.core.designsystem.components.AppleHairlineDivider
+import com.findx9pro.telemetry.core.designsystem.components.AppleImuOscilloscope
+import com.findx9pro.telemetry.core.designsystem.components.AppleMetricCard
+import com.findx9pro.telemetry.core.designsystem.components.AppleScrubbingPowerChart
+import com.findx9pro.telemetry.core.designsystem.components.AppleSegmentedControl
+import com.findx9pro.telemetry.core.designsystem.components.AppleSpectral9ChannelChart
+import com.findx9pro.telemetry.core.designsystem.components.AppleTierBadge
+import com.findx9pro.telemetry.core.designsystem.components.GnssSatellitePoint
+import com.findx9pro.telemetry.core.designsystem.components.TierProvenanceSheet
+import com.findx9pro.telemetry.core.nativebridge.UfsDirectIoResult
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+private data class NavTab(val label: String, val icon: ImageVector)
+
+@Composable
+fun AppRootScreen(
+    metrics: List<MetricRegistryEntity>,
+    manifest: DeviceCapabilityManifest?,
+    liveBattery: LiveBatteryT1,
+    liveImu: LiveImuT1,
+    liveLight: LiveLightT1,
+    liveRadio: LiveRadioSnapshot,
+    liveGnss: LiveGnssSnapshot,
+    liveAcoustic: LiveAcousticSnapshot,
+    displayUsage: DisplayUsageSnapshot,
+    shizukuSoc: ShizukuSocSnapshot,
+    ufsBench: UfsDirectIoResult?,
+    isBenchmarking: Boolean,
+    ruleAlerts: List<RuleAlertEvent>,
+    pearsonMatrix: List<List<Float>>?,
+    otaDiff: OtaDiffReport,
+    lanServerUrl: String?,
+    calibration: CalibrationUiState,
+    themeMode: ThemeMode,
+    hideUnavailable: Boolean,
+    sampleCount: Long,
+    snapshots: List<CapabilitySnapshotEntity>,
+    isProbing: Boolean,
+    onRescan: () -> Unit,
+    onExportManifest: () -> Unit,
+    onExportCsv: () -> Unit,
+    onRequestRuntimePermissions: () -> Unit,
+    onRequestShizuku: () -> Unit,
+    onRunUfsBenchmark: () -> Unit,
+    onToggleLanServer: () -> Unit,
+    onTogglePin: (String, Boolean) -> Unit,
+    onToggleHide: (String, Boolean) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onHideUnavailableChange: (Boolean) -> Unit,
+    onCalibrationChange: (CalibrationUiState) -> Unit
+) {
+    val context = LocalContext.current
+    val haptics = remember { AppleHaptics(context) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var activeProvenance by remember { mutableStateOf<MetricRegistryEntity?>(null) }
+
+    val tabs = listOf(
+        NavTab("概览", Icons.Default.Favorite),
+        NavTab("实时", Icons.Default.Bolt),
+        NavTab("洞察", Icons.Default.Insights),
+        NavTab("实验室", Icons.Default.Science),
+        NavTab("设备", Icons.Default.PhoneAndroid)
+    )
+
+    val c = AppleTheme.colors
+
+    Scaffold(
+        containerColor = c.groupedBackground,
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Surface(
+                    shape = AppleShapes.floatingBar,
+                    color = c.glassSurface,
+                    border = BorderStroke(0.5.dp, c.glassBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEachIndexed { idx, tab ->
+                            val selected = idx == selectedTab
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(if (selected) c.systemBlue.copy(alpha = 0.12f) else Color.Transparent)
+                                    .clickable {
+                                        haptics.click()
+                                        selectedTab = idx
+                                    }
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) c.systemBlue else c.labelSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    style = AppleTypography.caption2,
+                                    color = if (selected) c.systemBlue else c.labelSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(bottom = innerPadding.calculateBottomPadding())
+        ) {
+            when (selectedTab) {
+                0 -> SummaryTab(
+                    liveBattery = liveBattery,
+                    liveLight = liveLight,
+                    liveRadio = liveRadio,
+                    liveAcoustic = liveAcoustic,
+                    shizukuSoc = shizukuSoc,
+                    ruleAlerts = ruleAlerts,
+                    calibration = calibration,
+                    hideUnavailable = hideUnavailable,
+                    sampleCount = sampleCount,
+                    metrics = metrics,
+                    haptics = haptics,
+                    onBadgeClick = { id ->
+                        haptics.tick()
+                        activeProvenance = metrics.firstOrNull { it.metricId == id }
+                    },
+                    onOpenLiveTab = {
+                        haptics.click()
+                        selectedTab = 1
+                    }
+                )
+                1 -> LiveTab(
+                    liveImu = liveImu,
+                    liveLight = liveLight,
+                    liveRadio = liveRadio,
+                    liveGnss = liveGnss,
+                    liveAcoustic = liveAcoustic,
+                    ufsBench = ufsBench,
+                    isBenchmarking = isBenchmarking,
+                    calibration = calibration,
+                    manifest = manifest,
+                    haptics = haptics,
+                    onRunUfsBenchmark = onRunUfsBenchmark,
+                    onBadgeClick = { id ->
+                        haptics.tick()
+                        activeProvenance = metrics.firstOrNull { it.metricId == id }
+                    }
+                )
+                2 -> InsightsTab(
+                    sampleCount = sampleCount,
+                    liveBattery = liveBattery,
+                    displayUsage = displayUsage,
+                    pearsonMatrix = pearsonMatrix,
+                    haptics = haptics,
+                    onBadgeClick = { id ->
+                        haptics.tick()
+                        activeProvenance = metrics.firstOrNull { it.metricId == id }
+                    }
+                )
+                3 -> LabCatalogTab(
+                    metrics = metrics,
+                    hideUnavailable = hideUnavailable,
+                    shizukuGranted = shizukuSoc.shizukuGranted,
+                    haptics = haptics,
+                    onSelectMetric = {
+                        haptics.tick()
+                        activeProvenance = it
+                    }
+                )
+                4 -> DeviceTab(
+                    manifest = manifest,
+                    snapshots = snapshots,
+                    otaDiff = otaDiff,
+                    lanServerUrl = lanServerUrl,
+                    isProbing = isProbing,
+                    themeMode = themeMode,
+                    hideUnavailable = hideUnavailable,
+                    calibration = calibration,
+                    haptics = haptics,
+                    onRescan = onRescan,
+                    onExportManifest = onExportManifest,
+                    onExportCsv = onExportCsv,
+                    onRequestRuntimePermissions = onRequestRuntimePermissions,
+                    onRequestShizuku = onRequestShizuku,
+                    onToggleLanServer = onToggleLanServer,
+                    onThemeModeChange = onThemeModeChange,
+                    onHideUnavailableChange = onHideUnavailableChange,
+                    onCalibrationChange = onCalibrationChange
+                )
+            }
+        }
+    }
+
+    activeProvenance?.let { metric ->
+        TierProvenanceSheet(
+            metric = metric,
+            onDismiss = { activeProvenance = null },
+            onTogglePin = { pinned ->
+                haptics.click()
+                onTogglePin(metric.metricId, pinned)
+                activeProvenance = metric.copy(isPinned = pinned)
+            },
+            onToggleHide = { hidden ->
+                haptics.click()
+                onToggleHide(metric.metricId, hidden)
+                activeProvenance = metric.copy(isHidden = hidden)
+            }
+        )
+    }
+}
+
+@Composable
+private fun SummaryTab(
+    liveBattery: LiveBatteryT1,
+    liveLight: LiveLightT1,
+    liveRadio: LiveRadioSnapshot,
+    liveAcoustic: LiveAcousticSnapshot,
+    shizukuSoc: ShizukuSocSnapshot,
+    ruleAlerts: List<RuleAlertEvent>,
+    calibration: CalibrationUiState,
+    hideUnavailable: Boolean,
+    sampleCount: Long,
+    metrics: List<MetricRegistryEntity>,
+    haptics: AppleHaptics,
+    onBadgeClick: (String) -> Unit,
+    onOpenLiveTab: () -> Unit
+) {
+    val c = AppleTheme.colors
+    var scrubIdx by remember { mutableStateOf<Int?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("PLG110 · COLOROS 17 · V2.0 FULL", style = AppleTypography.caption2, color = c.systemBlue)
+        Text("概览", style = AppleTypography.largeTitle, color = c.labelPrimary)
+
+        // Real Hardware Rule Alerts (only shown when actually triggered)
+        ruleAlerts.forEach { alert ->
+            Surface(
+                shape = AppleShapes.cardMedium,
+                color = if (alert.severity == "CRITICAL") c.systemRed.copy(alpha = 0.14f) else c.systemOrange.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        alert.title,
+                        style = AppleTypography.headline,
+                        color = if (alert.severity == "CRITICAL") c.systemRed else c.systemOrange
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(alert.detail, style = AppleTypography.footnote, color = c.labelPrimary)
+                }
+            }
+        }
+
+        // Hero Power & Thermal Scrubbing Card
+        Surface(
+            shape = AppleShapes.cardLarge,
+            color = c.cardSurface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("硅碳电池实时功率与库仑健康", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text(
+                            "${liveBattery.protocolGuess} · 7500/7290 mAh (28.13 Wh)",
+                            style = AppleTypography.footnote,
+                            color = c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M001") })
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                val displayedWatt = scrubIdx?.let { idx ->
+                    liveBattery.wattHistory.getOrNull(idx)?.toDouble()
+                } ?: abs(liveBattery.watts)
+                val displayedTemp = scrubIdx?.let { idx ->
+                    liveBattery.tempHistory.getOrNull(idx)?.toDouble()
+                } ?: liveBattery.tempC
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f", displayedWatt),
+                            style = AppleTypography.metricHero,
+                            color = if (liveBattery.isCharging) c.systemGreen else c.labelPrimary
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "W",
+                            style = AppleTypography.metricUnit,
+                            color = c.labelSecondary,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f °C · %d%%", displayedTemp, liveBattery.socPct),
+                            style = AppleTypography.metricInline,
+                            color = c.systemOrange
+                        )
+                        Text(
+                            text = if (scrubIdx != null) "游标定位采样 #$scrubIdx"
+                            else String.format(Locale.US, "%.2f V · %.0f mA", liveBattery.voltageV, liveBattery.currentMa),
+                            style = AppleTypography.caption2,
+                            color = c.labelSecondary
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                AppleScrubbingPowerChart(
+                    powerPoints = liveBattery.wattHistory,
+                    tempPoints = liveBattery.tempHistory,
+                    accentColor = if (liveBattery.isCharging) c.systemGreen else c.systemBlue,
+                    thermalColor = c.systemOrange,
+                    haptics = haptics,
+                    onScrubIndexChange = { scrubIdx = it }
+                )
+            }
+        }
+
+        // Row 1: 5G/Wi-Fi 7 & Ambient Light
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppleMetricCard(
+                title = "5G & Wi-Fi 7",
+                value = liveRadio.rsrpDbm?.toString() ?: liveRadio.wifiRssiDbm?.toString() ?: "N/A",
+                unit = if (liveRadio.rsrpDbm != null || liveRadio.wifiRssiDbm != null) "dBm" else "",
+                subtitle = if (liveRadio.cellularAvailable) liveRadio.networkTypeLabel else liveRadio.wifiStandard,
+                tier = "T1",
+                accentColor = c.systemBlue,
+                onTierClick = { onBadgeClick("M081") },
+                onCardClick = onOpenLiveTab,
+                modifier = Modifier.weight(1f)
+            )
+            AppleMetricCard(
+                title = "环境照度",
+                value = if (liveLight.available) String.format(Locale.US, "%.0f", liveLight.lux * calibration.luxFactor) else "N/A",
+                unit = if (liveLight.available) "lx" else "",
+                subtitle = if (liveLight.spectralChannels != null) "9 通道光谱在线" else "TYPE_LIGHT 直读",
+                tier = "T1",
+                accentColor = c.systemPurple,
+                sparkline = liveLight.luxHistory,
+                onTierClick = { onBadgeClick("M046") },
+                onCardClick = onOpenLiveTab,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Row 2: Acoustic LAeq & Deep Sleep
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppleMetricCard(
+                title = "环境声压",
+                value = if (liveAcoustic.running) String.format(Locale.US, "%.1f", liveAcoustic.dbaCalibrated) else "N/A",
+                unit = if (liveAcoustic.running) "dB(A)" else "",
+                subtitle = if (liveAcoustic.running) String.format(Locale.US, "NIOSH %.2f%%", liveAcoustic.nioshDosePct) else "需麦克风权限",
+                tier = "T3",
+                accentColor = c.systemTeal,
+                onTierClick = { onBadgeClick("M061") },
+                onCardClick = onOpenLiveTab,
+                modifier = Modifier.weight(1f)
+            )
+            AppleMetricCard(
+                title = "深睡占比",
+                value = String.format(Locale.US, "%.1f", liveBattery.deepSleepPct),
+                unit = "%",
+                subtitle = "温控：${liveBattery.thermalStatusLabel}",
+                tier = "T2",
+                accentColor = c.systemGreen,
+                sparkline = liveBattery.tempHistory,
+                onTierClick = { onBadgeClick("M024") },
+                onCardClick = onOpenLiveTab,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // T4 Dimensity 9500 Privileged Card (Zero-Fallback)
+        if (shizukuSoc.shizukuGranted || shizukuSoc.maxCoreMhz != null || !hideUnavailable) {
+            Surface(
+                shape = AppleShapes.cardMedium,
+                color = c.cardSurface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("天玑 9500 大核频率与内核循环", style = AppleTypography.headline, color = c.labelPrimary)
+                        Spacer(Modifier.height(4.dp))
+                        val freqText = shizukuSoc.maxCoreMhz?.let { "最高活跃频点 $it MHz" }
+                            ?: "N/A（HAL 未开放 / 需 Shizuku 授权 · 零虚构）"
+                        val cycleText = shizukuSoc.batteryCycleCount?.let { " · 循环 $it 次" } ?: ""
+                        Text(
+                            text = freqText + cycleText,
+                            style = AppleTypography.footnote,
+                            color = if (shizukuSoc.maxCoreMhz != null) c.systemOrange else c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T4", onClick = { onBadgeClick("M021") })
+                }
+            }
+        }
+
+        AppleGroupedSection(title = "本地 Room WAL 溯源库状态") {
+            DeviceInfoRow("已登记指标总量", "${metrics.size} / 240 项")
+            AppleHairlineDivider()
+            DeviceInfoRow("已落库真实 T1/T2 采样", "$sampleCount 条")
+        }
+    }
+}
+
+@Composable
+private fun LiveTab(
+    liveImu: LiveImuT1,
+    liveLight: LiveLightT1,
+    liveRadio: LiveRadioSnapshot,
+    liveGnss: LiveGnssSnapshot,
+    liveAcoustic: LiveAcousticSnapshot,
+    ufsBench: UfsDirectIoResult?,
+    isBenchmarking: Boolean,
+    calibration: CalibrationUiState,
+    manifest: DeviceCapabilityManifest?,
+    haptics: AppleHaptics,
+    onRunUfsBenchmark: () -> Unit,
+    onBadgeClick: (String) -> Unit
+) {
+    val c = AppleTheme.colors
+    var selectedCameraIdx by remember { mutableIntStateOf(0) }
+    var selectedSat by remember { mutableStateOf<GnssSatellitePoint?>(null) }
+    val cameraLabels = listOf("50MP 主摄", "200MP 潜望", "50MP 超广角", "50MP 前置")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("MONOTONIC NANOSECOND ALIGNED", style = AppleTypography.caption2, color = c.systemTeal)
+        Text("实时", style = AppleTypography.largeTitle, color = c.labelPrimary)
+
+        // 1. Live 3-Axis IMU + ISO 2631 Vibration (NDK C++)
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("三轴 IMU 惯导 & ISO 2631 振动", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text(
+                            String.format(Locale.US, "RMS %.3f m/s² · VDV %.3f · 无气压计依赖", liveImu.iso2631.weightedRms, liveImu.iso2631.vdv),
+                            style = AppleTypography.footnote,
+                            color = c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M031") })
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = String.format(Locale.US, "X: %.2f   Y: %.2f   Z: %.2f m/s²", liveImu.x, liveImu.y, liveImu.z),
+                    style = AppleTypography.metricInline,
+                    color = c.labelPrimary
+                )
+                Spacer(Modifier.height(10.dp))
+                AppleImuOscilloscope(liveImu.xHistory, liveImu.yHistory, liveImu.zHistory)
+            }
+        }
+
+        // 2. Live 1/3-Octave Acoustic Spectrum (AudioSource.UNPROCESSED + NDK 4096-pt FFT + YIN)
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("声学 1/3 倍频程 & YIN 基频", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text(
+                            if (liveAcoustic.running)
+                                String.format(Locale.US, "%.1f dB(A) · 峰值 %.0f Hz · YIN %.0f Hz", liveAcoustic.dbaCalibrated, liveAcoustic.peakHz, liveAcoustic.yinPitchHz)
+                            else "N/A（需在设备页授予麦克风权限 · UNPROCESSED）",
+                            style = AppleTypography.footnote,
+                            color = c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M061") })
+                }
+                Spacer(Modifier.height(10.dp))
+                if (liveAcoustic.octaveBandsDb.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+                        val bands = liveAcoustic.octaveBandsDb
+                        val slot = size.width / bands.size
+                        val bw = (slot * 0.56f).coerceAtLeast(6.dp.toPx())
+                        bands.forEachIndexed { idx, db ->
+                            val x = idx * slot + (slot - bw) / 2f
+                            val bh = ((db / 100f) * size.height).coerceIn(4.dp.toPx(), size.height)
+                            drawRoundRect(
+                                color = c.systemTeal,
+                                topLeft = Offset(x, size.height - bh),
+                                size = Size(bw, bh),
+                                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. 9-Channel Spectral Sensor
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("9 通道 48 分区光谱阵列", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text(
+                            if (liveLight.available) String.format(Locale.US, "当前照度 %.0f lx（系数 %.2f×）", liveLight.lux * calibration.luxFactor, calibration.luxFactor)
+                            else "等待环境光通道",
+                            style = AppleTypography.footnote,
+                            color = c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M046") })
+                }
+                Spacer(Modifier.height(12.dp))
+                AppleSpectral9ChannelChart(channelEnergies = liveLight.spectralChannels)
+            }
+        }
+
+        // 4. 5-Constellation GNSS Sky Plot
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("五星 GNSS 天空图（Sky Plot）", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text(
+                            "参与解算 ${liveGnss.usedInFixCount}/${liveGnss.satellites.size} 颗 · 精度 ${liveGnss.accuracyMeters?.let { String.format(Locale.US, "%.1f m", it) } ?: "N/A"}",
+                            style = AppleTypography.footnote,
+                            color = c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M091") })
+                }
+                Spacer(Modifier.height(10.dp))
+                AppleGnssSkyPlot(
+                    satellites = liveGnss.satellites,
+                    haptics = haptics,
+                    onSelectSatellite = { selectedSat = it }
+                )
+                selectedSat?.let { sat ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "${sat.svid} · 仰角 ${sat.elevationDeg.toInt()}° · 方位 ${sat.azimuthDeg.toInt()}° · C/N0 ${String.format(Locale.US, "%.1f", sat.cn0DbHz)} dB-Hz",
+                        style = AppleTypography.caption2,
+                        color = c.systemBlue
+                    )
+                }
+            }
+        }
+
+        // 5. Native C++ UFS 4.1 O_DIRECT | O_SYNC Storage Benchmark
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("UFS 4.1 O_DIRECT 绕过缓存压测", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text("NDK C++ 4KB 对齐真实落盘测速", style = AppleTypography.footnote, color = c.labelSecondary)
+                    }
+                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M026") })
+                }
+                ufsBench?.let { r ->
+                    Text(
+                        text = if (r.nativeLoaded)
+                            String.format(Locale.US, "顺序写 %.0f MB/s · 顺序读 %.0f MB/s · 4K 随机读 %.0f IOPS", r.seqWriteMBs, r.seqReadMBs, r.rand4kReadIops)
+                        else "原生库未加载",
+                        style = AppleTypography.metricInline,
+                        color = c.systemGreen
+                    )
+                }
+                Button(
+                    onClick = { haptics.click(); onRunUfsBenchmark() },
+                    enabled = !isBenchmarking,
+                    shape = AppleShapes.cardMedium,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.systemIndigo),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isBenchmarking) "O_DIRECT 实测中..." else "运行 16MB UFS 4.1 实测")
+                }
+            }
+        }
+
+        // 6. Camera2 4-Lens Selector + Live Radio Throughput
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("哈苏 Camera2 & 实时吞吐", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text(
+                            String.format(Locale.US, "下行 %.1f KB/s · 上行 %.1f KB/s · %s", liveRadio.rxKbps, liveRadio.txKbps, liveRadio.wifiStandard),
+                            style = AppleTypography.footnote,
+                            color = c.labelSecondary
+                        )
+                    }
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M051") })
+                }
+                Spacer(Modifier.height(10.dp))
+                AppleSegmentedControl(
+                    options = cameraLabels,
+                    selectedIndex = selectedCameraIdx,
+                    onSelect = { selectedCameraIdx = it },
+                    haptics = haptics
+                )
+                Spacer(Modifier.height(8.dp))
+                val camInfo = manifest?.cameras?.getOrNull(selectedCameraIdx)
+                Text(
+                    text = if (camInfo != null) {
+                        "Camera ID ${camInfo.cameraId} · ${camInfo.facing} · 焦距 ${camInfo.focalLengthsMm.joinToString("/")}mm · f/${camInfo.apertures.firstOrNull() ?: "-"}"
+                    } else "等待 Camera2 HAL 探测完成",
+                    style = AppleTypography.footnote,
+                    color = c.labelSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsightsTab(
+    sampleCount: Long,
+    liveBattery: LiveBatteryT1,
+    displayUsage: DisplayUsageSnapshot,
+    pearsonMatrix: List<List<Float>>?,
+    haptics: AppleHaptics,
+    onBadgeClick: (String) -> Unit
+) {
+    val c = AppleTheme.colors
+    var rangeIdx by remember { mutableIntStateOf(0) }
+    var selectedCorrNote by remember { mutableStateOf<String?>(null) }
+    val ranges = listOf("日", "周", "月", "年")
+    val corrLabels = listOf("功率", "电池温", "信号", "照度", "大核", "电量")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("LONGITUDINAL QUANTIFIED ANALYTICS", style = AppleTypography.caption2, color = c.systemIndigo)
+        Text("洞察", style = AppleTypography.largeTitle, color = c.labelPrimary)
+
+        AppleSegmentedControl(
+            options = ranges,
+            selectedIndex = rangeIdx,
+            onSelect = { rangeIdx = it },
+            haptics = haptics
+        )
+
+        // Exact UsageEvents Pairing & Display Card
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("屏幕刷新率与 UsageEvents 精确统计", style = AppleTypography.headline, color = c.labelPrimary)
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M111") })
+                }
+                Text(
+                    text = String.format(Locale.US, "当前刷新率 %.0f Hz · 24h 解锁 %d 次 · 亮屏 %d min", displayUsage.refreshRateHz, displayUsage.todayUnlockCount, displayUsage.todayScreenOnMinutes),
+                    style = AppleTypography.metricInline,
+                    color = c.systemBlue
+                )
+                Text("最常使用：${displayUsage.topForegroundApp}", style = AppleTypography.footnote, color = c.labelSecondary)
+            }
+        }
+
+        // Real Pearson Correlation Matrix
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("多维硬件遥测相关性矩阵（Pearson r）", style = AppleTypography.headline, color = c.labelPrimary)
+                        Text("统计周期：${ranges[rangeIdx]} · 本地实时样本计算", style = AppleTypography.footnote, color = c.labelSecondary)
+                    }
+                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M211") })
+                }
+                Spacer(Modifier.height(12.dp))
+                AppleCorrelationMatrix(
+                    labels = corrLabels,
+                    matrix = pearsonMatrix,
+                    sampleCount = if (pearsonMatrix != null) 30L else sampleCount,
+                    haptics = haptics,
+                    onCellSelected = { r, col, v ->
+                        selectedCorrNote = "${corrLabels[r]} × ${corrLabels[col]}：Pearson r = ${String.format(Locale.US, "%+.2f", v)}"
+                    }
+                )
+                selectedCorrNote?.let { note ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(note, style = AppleTypography.footnote, color = c.systemIndigo)
+                }
+            }
+        }
+
+        // Silicon-Carbon Battery Coulomb Health Card
+        Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("硅碳电池库仑积分实测健康度", style = AppleTypography.headline, color = c.labelPrimary)
+                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M005") })
+                }
+                val estText = liveBattery.estimatedCapacityMah?.let { est ->
+                    val pct = (est / 7500.0) * 100.0
+                    String.format(Locale.US, "实测估算容量 %.0f mAh（约 %.1f%% 典型值）", est, pct)
+                } ?: String.format(Locale.US, "本次已积分 %.1f mAh（需单次连续充入 ≥15%% 电量完成实测）", liveBattery.coulombMahAccumulated)
+                Text(estText, style = AppleTypography.metricInline, color = c.systemGreen)
+                Text(
+                    "参考基线：7500 mAh 典型值 / 7290 mAh 额定值（28.13 Wh）。",
+                    style = AppleTypography.footnote,
+                    color = c.labelSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabCatalogTab(
+    metrics: List<MetricRegistryEntity>,
+    hideUnavailable: Boolean,
+    shizukuGranted: Boolean,
+    haptics: AppleHaptics,
+    onSelectMetric: (MetricRegistryEntity) -> Unit
+) {
+    val c = AppleTheme.colors
+    var query by remember { mutableStateOf("") }
+    var selectedTier by remember { mutableStateOf("ALL") }
+
+    val filtered = remember(metrics, query, selectedTier, hideUnavailable, shizukuGranted) {
+        metrics.filter { m ->
+            if (hideUnavailable && m.tier == "T4" && !shizukuGranted) return@filter false
+            val tierOk = when (selectedTier) {
+                "ALL" -> true
+                "PIN" -> m.isPinned
+                else -> m.tier == selectedTier
+            }
+            val q = query.trim()
+            val textOk = q.isEmpty() ||
+                m.metricId.contains(q, ignoreCase = true) ||
+                m.name.contains(q, ignoreCase = true) ||
+                m.moduleName.contains(q, ignoreCase = true) ||
+                m.dataSource.contains(q, ignoreCase = true)
+            tierOk && textOk
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text("24 MODULES · 240 VERIFIED METRICS", style = AppleTypography.caption2, color = c.systemPurple)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text("实验室", style = AppleTypography.largeTitle, color = c.labelPrimary)
+            Text("${filtered.size} / ${metrics.size} 项", style = AppleTypography.footnote, color = c.labelSecondary)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("搜索 M001–M240、传感器或物理公式", style = AppleTypography.footnote) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            shape = AppleShapes.cardMedium,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("ALL" to "全部", "T1" to "T1 直读", "T2" to "T2 派生", "T3" to "T3 标定", "T4" to "T4 特权", "PIN" to "★ 置顶").forEach { (key, label) ->
+                FilterChip(
+                    selected = selectedTier == key,
+                    onClick = {
+                        haptics.tick()
+                        selectedTier = key
+                    },
+                    label = { Text(label, style = AppleTypography.caption2) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(filtered, key = { it.metricId }) { m ->
+                val locked = m.tier == "T4" && !shizukuGranted
+                Surface(
+                    shape = AppleShapes.cardMedium,
+                    color = c.cardSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectMetric(m) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = "${m.metricId} · ${m.name}",
+                                style = AppleTypography.headline.copy(fontSize = 15.sp),
+                                color = c.labelPrimary
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (locked) "N/A（HAL 未开放 / 需 Shizuku 授权）"
+                                else "模块 ${m.moduleIndex} · ${m.dataSource}",
+                                style = AppleTypography.footnote,
+                                color = c.labelSecondary
+                            )
+                        }
+                        AppleTierBadge(tier = m.tier, onClick = { onSelectMetric(m) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceTab(
+    manifest: DeviceCapabilityManifest?,
+    snapshots: List<CapabilitySnapshotEntity>,
+    otaDiff: OtaDiffReport,
+    lanServerUrl: String?,
+    isProbing: Boolean,
+    themeMode: ThemeMode,
+    hideUnavailable: Boolean,
+    calibration: CalibrationUiState,
+    haptics: AppleHaptics,
+    onRescan: () -> Unit,
+    onExportManifest: () -> Unit,
+    onExportCsv: () -> Unit,
+    onRequestRuntimePermissions: () -> Unit,
+    onRequestShizuku: () -> Unit,
+    onToggleLanServer: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onHideUnavailableChange: (Boolean) -> Unit,
+    onCalibrationChange: (CalibrationUiState) -> Unit
+) {
+    val c = AppleTheme.colors
+    val themeLabels = listOf("跟随系统", "亮色", "OLED 纯黑")
+    val themeIdx = when (themeMode) {
+        ThemeMode.SYSTEM -> 0
+        ThemeMode.LIGHT -> 1
+        ThemeMode.OLED_DARK -> 2
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("HARDWARE BASELINE & CALIBRATION", style = AppleTypography.caption2, color = c.systemGreen)
+        Text("设备", style = AppleTypography.largeTitle, color = c.labelPrimary)
+
+        // Theme & Zero-Fallback Preferences
+        AppleGroupedSection(title = "显示主题与零虚构策略") {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("外观模式", style = AppleTypography.subheadline, color = c.labelPrimary)
+                AppleSegmentedControl(
+                    options = themeLabels,
+                    selectedIndex = themeIdx,
+                    onSelect = { idx ->
+                        onThemeModeChange(
+                            when (idx) {
+                                1 -> ThemeMode.LIGHT
+                                2 -> ThemeMode.OLED_DARK
+                                else -> ThemeMode.SYSTEM
+                            }
+                        )
+                    },
+                    haptics = haptics
+                )
+            }
+            AppleHairlineDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("自动隐藏未授权 T4 通道", style = AppleTypography.subheadline, color = c.labelPrimary)
+                    Text("隐藏 N/A 卡片，保持界面克制整洁", style = AppleTypography.caption2, color = c.labelSecondary)
+                }
+                Switch(checked = hideUnavailable, onCheckedChange = { haptics.click(); onHideUnavailableChange(it) })
+            }
+        }
+
+        // Calibration Center
+        AppleGroupedSection(title = "外部计量基准校准中心") {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("USB 功率计修正系数", style = AppleTypography.footnote, color = c.labelPrimary)
+                    Text(String.format(Locale.US, "%.3f×", calibration.usbWattFactor), style = AppleTypography.metricInline, color = c.systemGreen)
+                }
+                Slider(
+                    value = calibration.usbWattFactor,
+                    onValueChange = { onCalibrationChange(calibration.copy(usbWattFactor = it)) },
+                    valueRange = 0.90f..1.10f,
+                    colors = SliderDefaults.colors(thumbColor = c.systemGreen, activeTrackColor = c.systemGreen)
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("专业声级计 dB 偏置", style = AppleTypography.footnote, color = c.labelPrimary)
+                    Text(String.format(Locale.US, "%+.1f dB", calibration.acousticSplOffsetDb), style = AppleTypography.metricInline, color = c.systemTeal)
+                }
+                Slider(
+                    value = calibration.acousticSplOffsetDb,
+                    onValueChange = { onCalibrationChange(calibration.copy(acousticSplOffsetDb = it)) },
+                    valueRange = -8f..8f,
+                    colors = SliderDefaults.colors(thumbColor = c.systemTeal, activeTrackColor = c.systemTeal)
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("照度计修正系数", style = AppleTypography.footnote, color = c.labelPrimary)
+                    Text(String.format(Locale.US, "%.2f×", calibration.luxFactor), style = AppleTypography.metricInline, color = c.systemPurple)
+                }
+                Slider(
+                    value = calibration.luxFactor,
+                    onValueChange = { onCalibrationChange(calibration.copy(luxFactor = it)) },
+                    valueRange = 0.80f..1.25f,
+                    colors = SliderDefaults.colors(thumbColor = c.systemPurple, activeTrackColor = c.systemPurple)
+                )
+            }
+        }
+
+        // Permissions & LAN Server
+        AppleGroupedSection(title = "权限授权与局域网实时监控") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("局域网 HTTP 遥测看板 (8765)", style = AppleTypography.subheadline, color = c.labelPrimary)
+                    Text(lanServerUrl ?: "默认关闭 · 开启后可在同局域网电脑浏览器查看", style = AppleTypography.caption2, color = c.labelSecondary)
+                }
+                Switch(checked = lanServerUrl != null, onCheckedChange = { haptics.click(); onToggleLanServer() })
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { haptics.click(); onRequestRuntimePermissions() },
+                shape = AppleShapes.cardMedium,
+                colors = ButtonDefaults.buttonColors(containerColor = c.systemBlue),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("授予硬件权限")
+            }
+            Button(
+                onClick = { haptics.click(); onRequestShizuku() },
+                shape = AppleShapes.cardMedium,
+                colors = ButtonDefaults.buttonColors(containerColor = c.systemPurple),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Shizuku 授权")
+            }
+        }
+
+        // Export & Probe Controls
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { haptics.click(); onExportManifest() },
+                shape = AppleShapes.cardMedium,
+                colors = ButtonDefaults.buttonColors(containerColor = c.systemGreen),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("导出 JSON")
+            }
+            Button(
+                onClick = { haptics.click(); onExportCsv() },
+                shape = AppleShapes.cardMedium,
+                colors = ButtonDefaults.buttonColors(containerColor = c.systemTeal),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("导出 CSV")
+            }
+        }
+
+        Button(
+            onClick = { haptics.click(); onRescan() },
+            enabled = !isProbing,
+            shape = AppleShapes.cardMedium,
+            colors = ButtonDefaults.buttonColors(containerColor = c.systemOrange),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (isProbing) "正在重新探测 HAL..." else "重新探测 PLG110 硬件并保存快照")
+        }
+
+        // Hardware Identity & OTA Regression Comparator
+        AppleGroupedSection(title = "PLG110 硬件基线与 OTA 回归对比") {
+            DeviceInfoRow("机型 / 构建", manifest?.buildDisplay ?: "探测中...")
+            AppleHairlineDivider()
+            DeviceInfoRow("内核版本", manifest?.kernelVersion ?: "探测中...")
+            AppleHairlineDivider()
+            DeviceInfoRow("Shizuku 状态", manifest?.shizukuState ?: "探测中...")
+            AppleHairlineDivider()
+            DeviceInfoRow("传感器总数", "${manifest?.sensors?.size ?: 0} 个（零气压/UWB/卫星）")
+            AppleHairlineDivider()
+            DeviceInfoRow("OTA 回归结果", otaDiff.summary)
+            otaDiff.details.forEach { d ->
+                AppleHairlineDivider()
+                Text(d, style = AppleTypography.caption2, color = c.systemOrange, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+
+        if (snapshots.isNotEmpty()) {
+            val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+            AppleGroupedSection(title = "历史能力快照") {
+                snapshots.take(4).forEachIndexed { i, snap ->
+                    if (i > 0) AppleHairlineDivider()
+                    DeviceInfoRow(fmt.format(Date(snap.capturedUtcMs)), snap.buildDisplay)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceInfoRow(label: String, value: String) {
+    val c = AppleTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = AppleTypography.footnote, color = c.labelSecondary)
+        Spacer(Modifier.width(12.dp))
+        Text(value, style = AppleTypography.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
+    }
+}

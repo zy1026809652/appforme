@@ -1,0 +1,2 @@
+-keep class com.findx9pro.telemetry.core.capability.** { *; }
+-keep class com.findx9pro.telemetry.core.database.entity.** { *; }
