@@ -308,12 +308,12 @@ fun AppRootScreen(
             onTogglePin = { pinned ->
                 haptics.click()
                 onTogglePin(metric.metricId, pinned)
-                activeProvenance = metric.copy(isPinned = pinned)
+                activeProvenance = metric.copy(isPinnedSummary = pinned)
             },
             onToggleHide = { hidden ->
                 haptics.click()
                 onToggleHide(metric.metricId, hidden)
-                activeProvenance = metric.copy(isHidden = hidden)
+                activeProvenance = metric.copy(isHiddenByUser = hidden)
             }
         )
     }
@@ -897,18 +897,18 @@ private fun LabCatalogTab(
 
     val filtered = remember(metrics, query, selectedTier, hideUnavailable, shizukuGranted) {
         metrics.filter { m ->
-            if (hideUnavailable && m.tier == "T4" && !shizukuGranted) return@filter false
+            if (hideUnavailable && m.defaultTier == "T4" && !shizukuGranted) return@filter false
             val tierOk = when (selectedTier) {
                 "ALL" -> true
-                "PIN" -> m.isPinned
-                else -> m.tier == selectedTier
+                "PIN" -> m.isPinnedSummary
+                else -> m.defaultTier == selectedTier
             }
             val q = query.trim()
             val textOk = q.isEmpty() ||
                 m.metricId.contains(q, ignoreCase = true) ||
-                m.name.contains(q, ignoreCase = true) ||
+                m.title.contains(q, ignoreCase = true) ||
                 m.moduleName.contains(q, ignoreCase = true) ||
-                m.dataSource.contains(q, ignoreCase = true)
+                m.sourceApi.contains(q, ignoreCase = true)
             tierOk && textOk
         }
     }
@@ -968,7 +968,7 @@ private fun LabCatalogTab(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(filtered, key = { it.metricId }) { m ->
-                val locked = m.tier == "T4" && !shizukuGranted
+                val locked = m.defaultTier == "T4" && !shizukuGranted
                 Surface(
                     shape = AppleShapes.cardMedium,
                     color = c.cardSurface,
@@ -985,19 +985,19 @@ private fun LabCatalogTab(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
-                                text = "${m.metricId} · ${m.name}",
+                                text = "${m.metricId} · ${m.title}",
                                 style = AppleTypography.headline.copy(fontSize = 15.sp),
                                 color = c.labelPrimary
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = if (locked) "N/A（HAL 未开放 / 需 Shizuku 授权）"
-                                else "模块 ${m.moduleIndex} · ${m.dataSource}",
+                                else "模块 ${m.moduleId} · ${m.sourceApi}",
                                 style = AppleTypography.footnote,
                                 color = c.labelSecondary
                             )
                         }
-                        AppleTierBadge(tier = m.tier, onClick = { onSelectMetric(m) })
+                        AppleTierBadge(tier = m.defaultTier, onClick = { onSelectMetric(m) })
                     }
                 }
             }

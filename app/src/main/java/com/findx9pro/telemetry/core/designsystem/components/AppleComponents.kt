@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.findx9pro.telemetry.core.database.entity.MetricRegistryEntity
 import com.findx9pro.telemetry.core.designsystem.AppleShapes
 import com.findx9pro.telemetry.core.designsystem.AppleTheme
 import com.findx9pro.telemetry.core.designsystem.AppleTypography
@@ -154,15 +156,17 @@ fun MiniSparkline(
 @Composable
 fun AppleGroupedSection(
     header: String? = null,
+    title: String? = null,
     footer: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = AppleTheme.colors
+    val sectionHeader = title ?: header
     Column(modifier = modifier.fillMaxWidth()) {
-        if (!header.isNullOrBlank()) {
+        if (!sectionHeader.isNullOrBlank()) {
             Text(
-                text = header,
+                text = sectionHeader,
                 style = AppleTypography.footnote,
                 color = c.labelSecondary,
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp)
@@ -239,6 +243,74 @@ fun TierProvenanceSheet(
                 ProvenanceRow("当前设备可用性", availability)
                 AppleHairlineDivider()
                 ProvenanceRow("精度边界与防失真说明", precisionNote)
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TierProvenanceSheet(
+    metric: MetricRegistryEntity,
+    onDismiss: () -> Unit,
+    onTogglePin: (Boolean) -> Unit,
+    onToggleHide: (Boolean) -> Unit
+) {
+    val c = AppleTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.elevatedSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${metric.metricId} · ${metric.title}",
+                    style = AppleTypography.headline,
+                    color = c.labelPrimary
+                )
+                AppleTierBadge(tier = metric.defaultTier)
+            }
+            AppleGroupedSection {
+                ProvenanceRow("真值等级", when (metric.defaultTier) {
+                    "T1" -> "T1 · 硬件/内核直读（端侧绝对真值）"
+                    "T2" -> "T2 · 确定性物理/统计派生"
+                    "T3" -> "T3 · 间接代理/需外部基准标定"
+                    else -> "T4 · 系统受限/需 Shizuku 特权"
+                })
+                AppleHairlineDivider()
+                ProvenanceRow("数据来源 API / 路径", metric.sourceApi)
+                AppleHairlineDivider()
+                ProvenanceRow("当前设备可用性", metric.availabilityStatus)
+                AppleHairlineDivider()
+                ProvenanceRow("精度边界与防失真说明", metric.precisionNote)
+                AppleHairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("置顶此指标", style = AppleTypography.subheadline, color = c.labelPrimary)
+                    Switch(checked = metric.isPinnedSummary, onCheckedChange = onTogglePin)
+                }
+                AppleHairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("隐藏此指标", style = AppleTypography.subheadline, color = c.labelPrimary)
+                    Switch(checked = metric.isHiddenByUser, onCheckedChange = onToggleHide)
+                }
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
