@@ -30,7 +30,9 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
@@ -38,8 +40,11 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -63,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.findx9pro.telemetry.CalibrationUiState
@@ -70,7 +76,10 @@ import com.findx9pro.telemetry.LiveBatteryT1
 import com.findx9pro.telemetry.LiveImuT1
 import com.findx9pro.telemetry.LiveLightT1
 import com.findx9pro.telemetry.ThemeMode
+import com.findx9pro.telemetry.core.analytics.LabMetricAction
+import com.findx9pro.telemetry.core.analytics.MetricLiveStatus
 import com.findx9pro.telemetry.core.analytics.OtaDiffReport
+import com.findx9pro.telemetry.core.analytics.ResolvedMetricReading
 import com.findx9pro.telemetry.core.analytics.RuleAlertEvent
 import com.findx9pro.telemetry.core.capability.DeviceCapabilityManifest
 import com.findx9pro.telemetry.core.collectors.DisplayUsageSnapshot
@@ -95,7 +104,6 @@ import com.findx9pro.telemetry.core.designsystem.components.AppleSegmentedContro
 import com.findx9pro.telemetry.core.designsystem.components.AppleSpectral9ChannelChart
 import com.findx9pro.telemetry.core.designsystem.components.AppleTierBadge
 import com.findx9pro.telemetry.core.designsystem.components.GnssSatellitePoint
-import com.findx9pro.telemetry.core.designsystem.components.TierProvenanceSheet
 import com.findx9pro.telemetry.core.nativebridge.UfsDirectIoResult
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,9 +112,11 @@ import kotlin.math.abs
 
 private data class NavTab(val label: String, val icon: ImageVector)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRootScreen(
     metrics: List<MetricRegistryEntity>,
+    resolvedMetrics: Map<String, ResolvedMetricReading>,
     manifest: DeviceCapabilityManifest?,
     liveBattery: LiveBatteryT1,
     liveImu: LiveImuT1,
@@ -135,6 +145,8 @@ fun AppRootScreen(
     onRequestShizuku: () -> Unit,
     onRunUfsBenchmark: () -> Unit,
     onToggleLanServer: () -> Unit,
+    onTriggerIrTest: () -> Unit,
+    onRecordMetricSnapshot: (MetricRegistryEntity, ResolvedMetricReading) -> Unit,
     onTogglePin: (String, Boolean) -> Unit,
     onToggleHide: (String, Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -144,7 +156,7 @@ fun AppRootScreen(
     val context = LocalContext.current
     val haptics = remember { AppleHaptics(context) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var activeProvenance by remember { mutableStateOf<MetricRegistryEntity?>(null) }
+    var activeMetricId by remember { mutableStateOf<String?>(null) }
 
     val tabs = listOf(
         NavTab("概览", Icons.Default.Favorite),
@@ -229,10 +241,11 @@ fun AppRootScreen(
                     hideUnavailable = hideUnavailable,
                     sampleCount = sampleCount,
                     metrics = metrics,
+                    resolvedMetrics = resolvedMetrics,
                     haptics = haptics,
-                    onBadgeClick = { id ->
+                    onOpenMetric = { id ->
                         haptics.tick()
-                        activeProvenance = metrics.firstOrNull { it.metricId == id }
+                        activeMetricId = id
                     },
                     onOpenLiveTab = {
                         haptics.click()
@@ -253,7 +266,7 @@ fun AppRootScreen(
                     onRunUfsBenchmark = onRunUfsBenchmark,
                     onBadgeClick = { id ->
                         haptics.tick()
-                        activeProvenance = metrics.firstOrNull { it.metricId == id }
+                        activeMetricId = id
                     }
                 )
                 2 -> InsightsTab(
@@ -264,17 +277,18 @@ fun AppRootScreen(
                     haptics = haptics,
                     onBadgeClick = { id ->
                         haptics.tick()
-                        activeProvenance = metrics.firstOrNull { it.metricId == id }
+                        activeMetricId = id
                     }
                 )
                 3 -> LabCatalogTab(
                     metrics = metrics,
+                    resolvedMetrics = resolvedMetrics,
                     hideUnavailable = hideUnavailable,
                     shizukuGranted = shizukuSoc.shizukuGranted,
                     haptics = haptics,
-                    onSelectMetric = {
+                    onSelectMetric = { m ->
                         haptics.tick()
-                        activeProvenance = it
+                        activeMetricId = m.metricId
                     }
                 )
                 4 -> DeviceTab(
@@ -301,21 +315,182 @@ fun AppRootScreen(
         }
     }
 
-    activeProvenance?.let { metric ->
-        TierProvenanceSheet(
-            metric = metric,
-            onDismiss = { activeProvenance = null },
+    val activeMetric = activeMetricId?.let { id -> metrics.firstOrNull { it.metricId == id } }
+    if (activeMetric != null) {
+        val reading = resolvedMetrics[activeMetric.metricId]
+        InteractiveLabMetricSheet(
+            metric = activeMetric,
+            reading = reading,
+            haptics = haptics,
+            onDismiss = { activeMetricId = null },
+            onAction = { action ->
+                haptics.click()
+                when (action) {
+                    LabMetricAction.RUN_UFS_BENCH -> onRunUfsBenchmark()
+                    LabMetricAction.TEST_HAPTIC -> {
+                        haptics.click()
+                        haptics.tick()
+                    }
+                    LabMetricAction.TEST_IR -> onTriggerIrTest()
+                    LabMetricAction.REQUEST_PERMISSIONS -> onRequestRuntimePermissions()
+                    LabMetricAction.REQUEST_SHIZUKU -> onRequestShizuku()
+                    LabMetricAction.TOGGLE_LAN -> onToggleLanServer()
+                    LabMetricAction.EXPORT_CSV -> onExportCsv()
+                    LabMetricAction.RESCAN_HAL -> onRescan()
+                    LabMetricAction.NONE -> Unit
+                }
+            },
+            onRecordSnapshot = {
+                if (reading != null) {
+                    haptics.click()
+                    onRecordMetricSnapshot(activeMetric, reading)
+                }
+            },
             onTogglePin = { pinned ->
                 haptics.click()
-                onTogglePin(metric.metricId, pinned)
-                activeProvenance = metric.copy(isPinnedSummary = pinned)
+                onTogglePin(activeMetric.metricId, pinned)
             },
             onToggleHide = { hidden ->
                 haptics.click()
-                onToggleHide(metric.metricId, hidden)
-                activeProvenance = metric.copy(isHiddenByUser = hidden)
+                onToggleHide(activeMetric.metricId, hidden)
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InteractiveLabMetricSheet(
+    metric: MetricRegistryEntity,
+    reading: ResolvedMetricReading?,
+    haptics: AppleHaptics,
+    onDismiss: () -> Unit,
+    onAction: (LabMetricAction) -> Unit,
+    onRecordSnapshot: () -> Unit,
+    onTogglePin: (Boolean) -> Unit,
+    onToggleHide: (Boolean) -> Unit
+) {
+    val c = AppleTheme.colors
+    val statusColor = when (reading?.status) {
+        MetricLiveStatus.LIVE -> c.systemGreen
+        MetricLiveStatus.WAITING_SAMPLES -> c.systemBlue
+        MetricLiveStatus.PERMISSION_REQUIRED -> c.systemOrange
+        MetricLiveStatus.SHIZUKU_REQUIRED -> c.systemPurple
+        else -> c.labelSecondary
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.cardSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(metric.metricId, style = AppleTypography.caption2, color = c.labelSecondary)
+                    AppleTierBadge(tier = metric.defaultTier)
+                }
+                Text(
+                    text = reading?.status?.label ?: "初始化中",
+                    style = AppleTypography.caption2,
+                    color = statusColor
+                )
+            }
+
+            Text(metric.title, style = AppleTypography.title2, color = c.labelPrimary)
+            Text("模块 ${metric.moduleId} · ${metric.moduleName}", style = AppleTypography.footnote, color = c.labelSecondary)
+
+            // Live Readout Box
+            Surface(
+                shape = AppleShapes.cardMedium,
+                color = c.secondaryFill.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = reading?.valueText ?: "--",
+                            style = AppleTypography.metricHero,
+                            color = if (reading?.status == MetricLiveStatus.LIVE) statusColor else c.labelPrimary
+                        )
+                        if (!reading?.unit.isNullOrEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = reading?.unit.orEmpty(),
+                                style = AppleTypography.metricUnit,
+                                color = c.labelSecondary,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = reading?.detail ?: metric.precisionNote,
+                        style = AppleTypography.footnote,
+                        color = c.labelSecondary
+                    )
+                }
+            }
+
+            // Hardware Provenance
+            AppleGroupedSection(title = "真实硬件溯源") {
+                DeviceInfoRow("数据通道 / API", metric.sourceApi)
+                AppleHairlineDivider()
+                DeviceInfoRow("精度与约束", metric.precisionNote)
+            }
+
+            // Contextual 1-Tap Hardware Action Button (when applicable)
+            val action = reading?.action ?: LabMetricAction.NONE
+            if (action != LabMetricAction.NONE) {
+                Button(
+                    onClick = { onAction(action) },
+                    shape = AppleShapes.cardMedium,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.systemBlue),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(action.buttonLabel)
+                }
+            }
+
+            // Record to Room + Pin to Summary
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onRecordSnapshot,
+                    shape = AppleShapes.cardMedium,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.systemGreen),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("记录到 Room")
+                }
+                OutlinedButton(
+                    onClick = { onTogglePin(!metric.isPinnedSummary) },
+                    shape = AppleShapes.cardMedium,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (metric.isPinnedSummary) "★ 已置顶概览" else "☆ 置顶到概览")
+                }
+            }
+
+            OutlinedButton(
+                onClick = { onToggleHide(!metric.isHiddenByUser) },
+                shape = AppleShapes.cardMedium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (metric.isHiddenByUser) "恢复显示该指标" else "隐藏该指标")
+            }
+        }
     }
 }
 
@@ -331,12 +506,17 @@ private fun SummaryTab(
     hideUnavailable: Boolean,
     sampleCount: Long,
     metrics: List<MetricRegistryEntity>,
+    resolvedMetrics: Map<String, ResolvedMetricReading>,
     haptics: AppleHaptics,
-    onBadgeClick: (String) -> Unit,
+    onOpenMetric: (String) -> Unit,
     onOpenLiveTab: () -> Unit
 ) {
     val c = AppleTheme.colors
     var scrubIdx by remember { mutableStateOf<Int?>(null) }
+    val pinnedMetrics = remember(metrics) { metrics.filter { it.isPinnedSummary && !it.isHiddenByUser } }
+    val liveActiveCount = remember(resolvedMetrics) {
+        resolvedMetrics.values.count { it.status == MetricLiveStatus.LIVE }
+    }
 
     Column(
         modifier = Modifier
@@ -345,10 +525,9 @@ private fun SummaryTab(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("PLG110 · COLOROS 17 · V2.0 FULL", style = AppleTypography.caption2, color = c.systemBlue)
+        Text("PLG110 · COLOROS 17 · ALL 240 LIVE", style = AppleTypography.caption2, color = c.systemBlue)
         Text("概览", style = AppleTypography.largeTitle, color = c.labelPrimary)
 
-        // Real Hardware Rule Alerts (only shown when actually triggered)
         ruleAlerts.forEach { alert ->
             Surface(
                 shape = AppleShapes.cardMedium,
@@ -387,7 +566,7 @@ private fun SummaryTab(
                             color = c.labelSecondary
                         )
                     }
-                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M001") })
+                    AppleTierBadge(tier = "T1", onClick = { onOpenMetric("M001") })
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -446,7 +625,7 @@ private fun SummaryTab(
             }
         }
 
-        // Row 1: 5G/Wi-Fi 7 & Ambient Light
+        // Core 2x2 Cards
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppleMetricCard(
                 title = "5G & Wi-Fi 7",
@@ -455,7 +634,7 @@ private fun SummaryTab(
                 subtitle = if (liveRadio.cellularAvailable) liveRadio.networkTypeLabel else liveRadio.wifiStandard,
                 tier = "T1",
                 accentColor = c.systemBlue,
-                onTierClick = { onBadgeClick("M081") },
+                onTierClick = { onOpenMetric("M081") },
                 onCardClick = onOpenLiveTab,
                 modifier = Modifier.weight(1f)
             )
@@ -467,13 +646,12 @@ private fun SummaryTab(
                 tier = "T1",
                 accentColor = c.systemPurple,
                 sparkline = liveLight.luxHistory,
-                onTierClick = { onBadgeClick("M046") },
+                onTierClick = { onOpenMetric("M041") },
                 onCardClick = onOpenLiveTab,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // Row 2: Acoustic LAeq & Deep Sleep
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppleMetricCard(
                 title = "环境声压",
@@ -482,7 +660,7 @@ private fun SummaryTab(
                 subtitle = if (liveAcoustic.running) String.format(Locale.US, "NIOSH %.2f%%", liveAcoustic.nioshDosePct) else "需麦克风权限",
                 tier = "T3",
                 accentColor = c.systemTeal,
-                onTierClick = { onBadgeClick("M061") },
+                onTierClick = { onOpenMetric("M101") },
                 onCardClick = onOpenLiveTab,
                 modifier = Modifier.weight(1f)
             )
@@ -494,18 +672,47 @@ private fun SummaryTab(
                 tier = "T2",
                 accentColor = c.systemGreen,
                 sparkline = liveBattery.tempHistory,
-                onTierClick = { onBadgeClick("M024") },
+                onTierClick = { onOpenMetric("M009") },
                 onCardClick = onOpenLiveTab,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // T4 Dimensity 9500 Privileged Card (Zero-Fallback)
+        // Dynamic User-Pinned Lab Metrics Section
+        if (pinnedMetrics.isNotEmpty()) {
+            AppleGroupedSection(title = "已置顶的实验室实时功能（${pinnedMetrics.size} 项）") {
+                pinnedMetrics.forEachIndexed { idx, pm ->
+                    if (idx > 0) AppleHairlineDivider()
+                    val r = resolvedMetrics[pm.metricId]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenMetric(pm.metricId) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("${pm.metricId} · ${pm.title}", style = AppleTypography.subheadline, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(r?.detail ?: pm.sourceApi, style = AppleTypography.caption2, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(
+                            text = "${r?.valueText ?: "--"} ${r?.unit ?: ""}".trim(),
+                            style = AppleTypography.metricInline,
+                            color = if (r?.status == MetricLiveStatus.LIVE) c.systemBlue else c.labelSecondary
+                        )
+                    }
+                }
+            }
+        }
+
         if (shizukuSoc.shizukuGranted || shizukuSoc.maxCoreMhz != null || !hideUnavailable) {
             Surface(
                 shape = AppleShapes.cardMedium,
                 color = c.cardSurface,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenMetric("M011") }
             ) {
                 Row(
                     modifier = Modifier
@@ -526,15 +733,15 @@ private fun SummaryTab(
                             color = if (shizukuSoc.maxCoreMhz != null) c.systemOrange else c.labelSecondary
                         )
                     }
-                    AppleTierBadge(tier = "T4", onClick = { onBadgeClick("M021") })
+                    AppleTierBadge(tier = "T4", onClick = { onOpenMetric("M011") })
                 }
             }
         }
 
-        AppleGroupedSection(title = "本地 Room WAL 溯源库状态") {
-            DeviceInfoRow("已登记指标总量", "${metrics.size} / 240 项")
+        AppleGroupedSection(title = "240 项指标实时在线状态") {
+            DeviceInfoRow("实时真值在线", "$liveActiveCount / ${metrics.size} 项（可点击实验室任意项体验）")
             AppleHairlineDivider()
-            DeviceInfoRow("已落库真实 T1/T2 采样", "$sampleCount 条")
+            DeviceInfoRow("本地 Room WAL 采样", "$sampleCount 条")
         }
     }
 }
@@ -569,7 +776,6 @@ private fun LiveTab(
         Text("MONOTONIC NANOSECOND ALIGNED", style = AppleTypography.caption2, color = c.systemTeal)
         Text("实时", style = AppleTypography.largeTitle, color = c.labelPrimary)
 
-        // 1. Live 3-Axis IMU + ISO 2631 Vibration (NDK C++)
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
@@ -598,7 +804,6 @@ private fun LiveTab(
             }
         }
 
-        // 2. Live 1/3-Octave Acoustic Spectrum (AudioSource.UNPROCESSED + NDK 4096-pt FFT + YIN)
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
@@ -616,7 +821,7 @@ private fun LiveTab(
                             color = c.labelSecondary
                         )
                     }
-                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M061") })
+                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M101") })
                 }
                 Spacer(Modifier.height(10.dp))
                 if (liveAcoustic.octaveBandsDb.isNotEmpty()) {
@@ -639,7 +844,6 @@ private fun LiveTab(
             }
         }
 
-        // 3. 9-Channel Spectral Sensor
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
@@ -663,7 +867,6 @@ private fun LiveTab(
             }
         }
 
-        // 4. 5-Constellation GNSS Sky Plot
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
@@ -698,7 +901,6 @@ private fun LiveTab(
             }
         }
 
-        // 5. Native C++ UFS 4.1 O_DIRECT | O_SYNC Storage Benchmark
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -710,7 +912,7 @@ private fun LiveTab(
                         Text("UFS 4.1 O_DIRECT 绕过缓存压测", style = AppleTypography.headline, color = c.labelPrimary)
                         Text("NDK C++ 4KB 对齐真实落盘测速", style = AppleTypography.footnote, color = c.labelSecondary)
                     }
-                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M026") })
+                    AppleTierBadge(tier = "T2", onClick = { onBadgeClick("M016") })
                 }
                 ufsBench?.let { r ->
                     Text(
@@ -735,7 +937,6 @@ private fun LiveTab(
             }
         }
 
-        // 6. Camera2 4-Lens Selector + Live Radio Throughput
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
@@ -751,7 +952,7 @@ private fun LiveTab(
                             color = c.labelSecondary
                         )
                     }
-                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M051") })
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M061") })
                 }
                 Spacer(Modifier.height(10.dp))
                 AppleSegmentedControl(
@@ -806,7 +1007,6 @@ private fun InsightsTab(
             haptics = haptics
         )
 
-        // Exact UsageEvents Pairing & Display Card
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -815,7 +1015,7 @@ private fun InsightsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("屏幕刷新率与 UsageEvents 精确统计", style = AppleTypography.headline, color = c.labelPrimary)
-                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M111") })
+                    AppleTierBadge(tier = "T1", onClick = { onBadgeClick("M021") })
                 }
                 Text(
                     text = String.format(Locale.US, "当前刷新率 %.0f Hz · 24h 解锁 %d 次 · 亮屏 %d min", displayUsage.refreshRateHz, displayUsage.todayUnlockCount, displayUsage.todayScreenOnMinutes),
@@ -826,7 +1026,6 @@ private fun InsightsTab(
             }
         }
 
-        // Real Pearson Correlation Matrix
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
@@ -857,7 +1056,6 @@ private fun InsightsTab(
             }
         }
 
-        // Silicon-Carbon Battery Coulomb Health Card
         Surface(shape = AppleShapes.cardLarge, color = c.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -886,6 +1084,7 @@ private fun InsightsTab(
 @Composable
 private fun LabCatalogTab(
     metrics: List<MetricRegistryEntity>,
+    resolvedMetrics: Map<String, ResolvedMetricReading>,
     hideUnavailable: Boolean,
     shizukuGranted: Boolean,
     haptics: AppleHaptics,
@@ -894,12 +1093,20 @@ private fun LabCatalogTab(
     val c = AppleTheme.colors
     var query by remember { mutableStateOf("") }
     var selectedTier by remember { mutableStateOf("ALL") }
+    var selectedModule by remember { mutableIntStateOf(0) }
 
-    val filtered = remember(metrics, query, selectedTier, hideUnavailable, shizukuGranted) {
+    val modulesList = remember(metrics) {
+        metrics.map { it.moduleId to it.moduleName }.distinctBy { it.first }.sortedBy { it.first }
+    }
+
+    val filtered = remember(metrics, resolvedMetrics, query, selectedTier, selectedModule, hideUnavailable, shizukuGranted) {
         metrics.filter { m ->
+            if (m.isHiddenByUser) return@filter false
             if (hideUnavailable && m.defaultTier == "T4" && !shizukuGranted) return@filter false
+            if (selectedModule != 0 && m.moduleId != selectedModule) return@filter false
             val tierOk = when (selectedTier) {
                 "ALL" -> true
+                "LIVE" -> resolvedMetrics[m.metricId]?.status == MetricLiveStatus.LIVE
                 "PIN" -> m.isPinnedSummary
                 else -> m.defaultTier == selectedTier
             }
@@ -913,19 +1120,23 @@ private fun LabCatalogTab(
         }
     }
 
+    val liveTotal = remember(resolvedMetrics) {
+        resolvedMetrics.values.count { it.status == MetricLiveStatus.LIVE }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text("24 MODULES · 240 VERIFIED METRICS", style = AppleTypography.caption2, color = c.systemPurple)
+        Text("24 MODULES · 240 LIVE TELEMETRY TOOLS", style = AppleTypography.caption2, color = c.systemPurple)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
             Text("实验室", style = AppleTypography.largeTitle, color = c.labelPrimary)
-            Text("${filtered.size} / ${metrics.size} 项", style = AppleTypography.footnote, color = c.labelSecondary)
+            Text("在线 $liveTotal · 显示 ${filtered.size}/${metrics.size}", style = AppleTypography.footnote, color = c.labelSecondary)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -933,7 +1144,7 @@ private fun LabCatalogTab(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("搜索 M001–M240、传感器或物理公式", style = AppleTypography.footnote) },
+            placeholder = { Text("搜索 M001–M240、传感器、物理公式或模块", style = AppleTypography.footnote) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             singleLine = true,
             shape = AppleShapes.cardMedium,
@@ -942,13 +1153,22 @@ private fun LabCatalogTab(
 
         Spacer(Modifier.height(8.dp))
 
+        // Tier & Live Status Chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("ALL" to "全部", "T1" to "T1 直读", "T2" to "T2 派生", "T3" to "T3 标定", "T4" to "T4 特权", "PIN" to "★ 置顶").forEach { (key, label) ->
+            listOf(
+                "ALL" to "全部",
+                "LIVE" to "● 实时在线",
+                "T1" to "T1 直读",
+                "T2" to "T2 派生",
+                "T3" to "T3 标定",
+                "T4" to "T4 特权",
+                "PIN" to "★ 已置顶"
+            ).forEach { (key, label) ->
                 FilterChip(
                     selected = selectedTier == key,
                     onClick = {
@@ -960,7 +1180,29 @@ private fun LabCatalogTab(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        // 24-Module Quick Filter Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = selectedModule == 0,
+                onClick = { haptics.tick(); selectedModule = 0 },
+                label = { Text("全 24 模块", style = AppleTypography.caption2) }
+            )
+            modulesList.forEach { (idx, name) ->
+                val shortName = name.take(6)
+                FilterChip(
+                    selected = selectedModule == idx,
+                    onClick = { haptics.tick(); selectedModule = idx },
+                    label = { Text("$idx.$shortName", style = AppleTypography.caption2) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -968,7 +1210,8 @@ private fun LabCatalogTab(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(filtered, key = { it.metricId }) { m ->
-                val locked = m.defaultTier == "T4" && !shizukuGranted
+                val reading = resolvedMetrics[m.metricId]
+                val isLive = reading?.status == MetricLiveStatus.LIVE
                 Surface(
                     shape = AppleShapes.cardMedium,
                     color = c.cardSurface,
@@ -984,20 +1227,36 @@ private fun LabCatalogTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text(
-                                text = "${m.metricId} · ${m.title}",
-                                style = AppleTypography.headline.copy(fontSize = 15.sp),
-                                color = c.labelPrimary
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "${m.metricId} · ${m.title}",
+                                    style = AppleTypography.headline.copy(fontSize = 15.sp),
+                                    color = c.labelPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (m.isPinnedSummary) {
+                                    Text("★", style = AppleTypography.caption2, color = c.systemOrange)
+                                }
+                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = if (locked) "N/A（HAL 未开放 / 需 Shizuku 授权）"
-                                else "模块 ${m.moduleId} · ${m.sourceApi}",
+                                text = reading?.detail ?: "模块 ${m.moduleId} · ${m.sourceApi}",
                                 style = AppleTypography.footnote,
-                                color = c.labelSecondary
+                                color = c.labelSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        AppleTierBadge(tier = m.defaultTier, onClick = { onSelectMetric(m) })
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${reading?.valueText ?: "--"} ${reading?.unit ?: ""}".trim(),
+                                style = AppleTypography.metricInline.copy(fontSize = 15.sp),
+                                color = if (isLive) c.systemGreen else c.labelSecondary
+                            )
+                            AppleTierBadge(tier = m.defaultTier, onClick = { onSelectMetric(m) })
+                        }
                     }
                 }
             }
@@ -1044,7 +1303,6 @@ private fun DeviceTab(
         Text("HARDWARE BASELINE & CALIBRATION", style = AppleTypography.caption2, color = c.systemGreen)
         Text("设备", style = AppleTypography.largeTitle, color = c.labelPrimary)
 
-        // Theme & Zero-Fallback Preferences
         AppleGroupedSection(title = "显示主题与零虚构策略") {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("外观模式", style = AppleTypography.subheadline, color = c.labelPrimary)
@@ -1079,7 +1337,6 @@ private fun DeviceTab(
             }
         }
 
-        // Calibration Center
         AppleGroupedSection(title = "外部计量基准校准中心") {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1117,7 +1374,6 @@ private fun DeviceTab(
             }
         }
 
-        // Permissions & LAN Server
         AppleGroupedSection(title = "权限授权与局域网实时监控") {
             Row(
                 modifier = Modifier
@@ -1157,7 +1413,6 @@ private fun DeviceTab(
             }
         }
 
-        // Export & Probe Controls
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = { haptics.click(); onExportManifest() },
@@ -1193,7 +1448,6 @@ private fun DeviceTab(
             Text(if (isProbing) "正在重新探测 HAL..." else "重新探测 PLG110 硬件并保存快照")
         }
 
-        // Hardware Identity & OTA Regression Comparator
         AppleGroupedSection(title = "PLG110 硬件基线与 OTA 回归对比") {
             DeviceInfoRow("机型 / 构建", manifest?.buildDisplay ?: "探测中...")
             AppleHairlineDivider()
@@ -1234,6 +1488,6 @@ private fun DeviceInfoRow(label: String, value: String) {
     ) {
         Text(label, style = AppleTypography.footnote, color = c.labelSecondary)
         Spacer(Modifier.width(12.dp))
-        Text(value, style = AppleTypography.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
+        Text(value, style = AppleTypography.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

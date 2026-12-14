@@ -12,15 +12,19 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.findx9pro.telemetry.core.analytics.All240MetricResolver
 import com.findx9pro.telemetry.core.analytics.HardwareAnalyticsEngine
 import com.findx9pro.telemetry.core.analytics.OtaDiffReport
+import com.findx9pro.telemetry.core.analytics.ResolvedMetricReading
 import com.findx9pro.telemetry.core.analytics.RuleAlertEvent
+import com.findx9pro.telemetry.core.analytics.TelemetryWorldState
 import com.findx9pro.telemetry.core.capability.CapabilityProbeEngine
 import com.findx9pro.telemetry.core.capability.DeviceCapabilityManifest
 import com.findx9pro.telemetry.core.capability.MetricCatalogSeed
 import com.findx9pro.telemetry.core.collectors.AcousticCollector
 import com.findx9pro.telemetry.core.collectors.DisplayUsageCollector
 import com.findx9pro.telemetry.core.collectors.DisplayUsageSnapshot
+import com.findx9pro.telemetry.core.collectors.ExtendedHardwareCollector
 import com.findx9pro.telemetry.core.collectors.GnssRawCollector
 import com.findx9pro.telemetry.core.collectors.LiveAcousticSnapshot
 import com.findx9pro.telemetry.core.collectors.LiveGnssSnapshot
@@ -110,7 +114,9 @@ class MainViewModel @Inject constructor(
     private val acousticCollector: AcousticCollector,
     private val displayUsageCollector: DisplayUsageCollector,
     private val shizukuCollector: ShizukuSystemCollector,
+    private val extendedCollector: ExtendedHardwareCollector,
     private val analyticsEngine: HardwareAnalyticsEngine,
+    private val all240Resolver: All240MetricResolver,
     private val exportEngine: DataExportEngine,
     private val lanServer: LanTelemetryServer
 ) : ViewModel(), SensorEventListener {
@@ -134,6 +140,9 @@ class MainViewModel @Inject constructor(
 
     val liveGnss: StateFlow<LiveGnssSnapshot> = gnssCollector.snapshot
     val liveAcoustic: StateFlow<LiveAcousticSnapshot> = acousticCollector.snapshot
+
+    private val _resolvedMetrics = MutableStateFlow<Map<String, ResolvedMetricReading>>(emptyMap())
+    val resolvedMetrics: StateFlow<Map<String, ResolvedMetricReading>> = _resolvedMetrics.asStateFlow()
 
     private val _manifest = MutableStateFlow<DeviceCapabilityManifest?>(null)
     val manifest: StateFlow<DeviceCapabilityManifest?> = _manifest.asStateFlow()
@@ -193,7 +202,6 @@ class MainViewModel @Inject constructor(
     private val imuZBuf = ArrayDeque<Float>(48)
     private val luxBuf = ArrayDeque<Float>(32)
 
-    // Real paired series buffers for Pearson correlation matrix (6 axes)
     private val corrPower = ArrayDeque<Float>(120)
     private val corrTemp = ArrayDeque<Float>(120)
     private val corrRsrp = ArrayDeque<Float>(120)
@@ -209,6 +217,7 @@ class MainViewModel @Inject constructor(
     init {
         runCapabilityProbe(saveToDb = true)
         registerLiveHardwareSensors()
+        extendedCollector.start()
         refreshRuntimePermissionCollectors()
         startMasterTelemetryLoop()
     }
@@ -217,6 +226,25 @@ class MainViewModel @Inject constructor(
         gnssCollector.startIfPermitted()
         acousticCollector.splOffsetDb = _calibration.value.acousticSplOffsetDb
         acousticCollector.startIfPermitted(viewModelScope)
+    }
+
+    fun triggerIrDiagnosticPulse(): Boolean = extendedCollector.transmitIrTestPulse()
+
+    fun recordMetricSnapshot(metric: MetricRegistryEntity, reading: ResolvedMetricReading) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.insertSample(
+                TelemetrySampleEntity(
+                    metricId = metric.metricId,
+                    timestampMonoNs = SystemClock.elapsedRealtimeNanos(),
+                    timestampUtcMs = System.currentTimeMillis(),
+                    valueJson = "{\"value\":\"${reading.valueText}\",\"unit\":\"${reading.unit}\",\"status\":\"${reading.status.name}\"}",
+                    tierTag = metric.defaultTier,
+                    sourceApi = metric.sourceApi,
+                    accuracyLevel = if (reading.status.name == "LIVE") 3 else 0,
+                    calibrationApplied = abs(_calibration.value.usbWattFactor - 1f) > 0.001f || abs(_calibration.value.luxFactor - 1f) > 0.001f
+                )
+            )
+        }
     }
 
     private fun registerLiveHardwareSensors() {
@@ -236,7 +264,6 @@ class MainViewModel @Inject constructor(
             _liveLight.value = _liveLight.value.copy(available = true)
         }
 
-        // Dynamic discovery of Find X9 Pro vendor private 9-channel spectral sensor (type >= 65536)
         val spectralSensor = sensorManager.getSensorList(Sensor.TYPE_ALL).firstOrNull { s ->
             s.type >= 65536 && (
                 s.name.contains("spectr", ignoreCase = true) ||
@@ -303,9 +330,7 @@ class MainViewModel @Inject constructor(
             }
             spectralVendorSensorType -> {
                 if (event.values.size >= 9) {
-                    _liveLight.value = _liveLight.value.copy(
-                        spectralChannels = event.values.take(9)
-                    )
+                    _liveLight.value = _liveLight.value.copy(spectralChannels = event.values.take(9))
                 }
             }
         }
@@ -315,19 +340,15 @@ class MainViewModel @Inject constructor(
 
     override fun onCleared() {
         try { sensorManager.unregisterListener(this) } catch (_: Throwable) { }
+        extendedCollector.stop()
         gnssCollector.stop()
         acousticCollector.stop()
         lanServer.stop()
         super.onCleared()
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        _themeMode.value = mode
-    }
-
-    fun setHideUnavailable(hide: Boolean) {
-        _hideUnavailable.value = hide
-    }
+    fun setThemeMode(mode: ThemeMode) { _themeMode.value = mode }
+    fun setHideUnavailable(hide: Boolean) { _hideUnavailable.value = hide }
 
     fun updateCalibration(newState: CalibrationUiState) {
         _calibration.value = newState
@@ -355,7 +376,7 @@ class MainViewModel @Inject constructor(
                 if (res.nativeLoaded && res.seqWriteMBs > 0f) {
                     dao.insertSample(
                         TelemetrySampleEntity(
-                            metricId = "M026",
+                            metricId = "M016",
                             timestampMonoNs = SystemClock.elapsedRealtimeNanos(),
                             timestampUtcMs = System.currentTimeMillis(),
                             valueJson = "{\"seq_write_mbs\":${res.seqWriteMBs},\"seq_read_mbs\":${res.seqReadMBs},\"rand4k_iops\":${res.rand4kReadIops}}",
@@ -468,7 +489,6 @@ class MainViewModel @Inject constructor(
                     else -> "恒压涓流 / USB"
                 }
 
-                // Real Coulomb integration during charging
                 if (isCharging && currentMa > 0) {
                     if (coulombStartSoc == null) {
                         coulombStartSoc = soc
@@ -521,27 +541,26 @@ class MainViewModel @Inject constructor(
                 )
                 _liveBattery.value = batSnapshot
 
-                // Poll radio & Shizuku every 2s, display/usage every 5s
                 if (tick % 2 == 0) {
                     _liveRadio.value = radioCollector.sample()
                     _shizukuSoc.value = shizukuCollector.sample()
+                    extendedCollector.pollSystemMetrics()
                 }
                 if (tick % 5 == 0) {
                     _displayUsage.value = displayUsageCollector.sample()
                 }
 
-                // Evaluate real hardware rules
                 val radio = _liveRadio.value
                 val acoustic = liveAcoustic.value
                 val imu = _liveImu.value
-                _ruleAlerts.value = analyticsEngine.evaluateRules(
+                val alerts = analyticsEngine.evaluateRules(
                     batteryTempC = tempC,
                     rsrpDbm = radio.rsrpDbm,
                     acousticDba = if (acoustic.running) acoustic.dbaCalibrated else 0f,
                     imuMagnitudeG = imu.magnitudeG
                 )
+                _ruleAlerts.value = alerts
 
-                // Accumulate paired correlation vectors & compute real Pearson matrix once >= 30 samples
                 corrPower.addLast(abs(watts).toFloat()); while (corrPower.size > 120) corrPower.removeFirst()
                 corrTemp.addLast(tempC.toFloat()); while (corrTemp.size > 120) corrTemp.removeFirst()
                 corrRsrp.addLast((radio.rsrpDbm ?: radio.wifiRssiDbm ?: -80).toFloat()); while (corrRsrp.size > 120) corrRsrp.removeFirst()
@@ -562,12 +581,35 @@ class MainViewModel @Inject constructor(
                     )
                 }
 
-                // Update LAN telemetry server JSON payload if active
-                if (_lanServerUrl.value != null) {
-                    lanServer.latestJsonPayload = """{"device":"PLG110","watts":${String.format("%.2f", watts)},"tempC":${String.format("%.1f", tempC)},"soc":$soc,"voltageV":${String.format("%.2f", voltV)},"radio":"${radio.networkTypeLabel}","rsrp":${radio.rsrpDbm ?: "null"},"wifi":"${radio.wifiStandard}","gnssSats":${liveGnss.value.satellites.size},"acousticDba":${String.format("%.1f", acoustic.dbaCalibrated)},"maxCoreMhz":${_shizukuSoc.value.maxCoreMhz ?: "null"}}"""
+                // Resolve live values for ALL 240 Lab metrics every second
+                val metricList = allMetrics.value
+                if (metricList.isNotEmpty()) {
+                    val world = TelemetryWorldState(
+                        battery = batSnapshot,
+                        imu = imu,
+                        light = _liveLight.value,
+                        radio = radio,
+                        gnss = liveGnss.value,
+                        acoustic = acoustic,
+                        display = _displayUsage.value,
+                        shizuku = _shizukuSoc.value,
+                        ext = extendedCollector.snapshot.value,
+                        ufs = _ufsBench.value,
+                        manifest = _manifest.value,
+                        calibration = _calibration.value,
+                        sampleCount = sampleCount.value,
+                        snapshotCount = capabilitySnapshots.value.size,
+                        alertCount = alerts.size,
+                        pearsonReady = _pearsonMatrix.value != null,
+                        lanUrl = _lanServerUrl.value
+                    )
+                    _resolvedMetrics.value = all240Resolver.resolveAll(metricList, world)
                 }
 
-                // Persist real T1 sample to Room WAL every 10 seconds
+                if (_lanServerUrl.value != null) {
+                    lanServer.latestJsonPayload = """{"device":"PLG110","watts":${String.format("%.2f", watts)},"tempC":${String.format("%.1f", tempC)},"soc":$soc,"voltageV":${String.format("%.2f", voltV)},"radio":"${radio.networkTypeLabel}","rsrp":${radio.rsrpDbm ?: "null"},"wifi":"${radio.wifiStandard}","gnssSats":${liveGnss.value.satellites.size},"acousticDba":${String.format("%.1f", acoustic.dbaCalibrated)},"maxCoreMhz":${_shizukuSoc.value.maxCoreMhz ?: "null"},"activeLabMetrics":${_resolvedMetrics.value.size}}"""
+                }
+
                 if (tick % 10 == 0) {
                     dao.insertSample(
                         TelemetrySampleEntity(

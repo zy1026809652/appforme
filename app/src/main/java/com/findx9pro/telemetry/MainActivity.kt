@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
 
             FindX9ProAppleTheme(darkTheme = darkTheme) {
                 val metrics by viewModel.allMetrics.collectAsStateWithLifecycle()
+                val resolvedMetrics by viewModel.resolvedMetrics.collectAsStateWithLifecycle()
                 val manifest by viewModel.manifest.collectAsStateWithLifecycle()
                 val liveBattery by viewModel.liveBattery.collectAsStateWithLifecycle()
                 val liveImu by viewModel.liveImu.collectAsStateWithLifecycle()
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
                 AppRootScreen(
                     metrics = metrics,
+                    resolvedMetrics = resolvedMetrics,
                     manifest = manifest,
                     liveBattery = liveBattery,
                     liveImu = liveImu,
@@ -120,6 +122,14 @@ class MainActivity : ComponentActivity() {
                     onRequestShizuku = { ShizukuBridge.requestPermission() },
                     onRunUfsBenchmark = { viewModel.runUfsDirectIoBenchmark() },
                     onToggleLanServer = { viewModel.toggleLanServer() },
+                    onTriggerIrTest = {
+                        val ok = viewModel.triggerIrDiagnosticPulse()
+                        Toast.makeText(this, if (ok) "已发射 38kHz 红外诊断脉冲" else "红外发射器未就绪", Toast.LENGTH_SHORT).show()
+                    },
+                    onRecordMetricSnapshot = { metric, reading ->
+                        viewModel.recordMetricSnapshot(metric, reading)
+                        Toast.makeText(this, "已将 ${metric.metricId} 真值写入 Room 数据库", Toast.LENGTH_SHORT).show()
+                    },
                     onTogglePin = { id, p -> viewModel.togglePin(id, p) },
                     onToggleHide = { id, h -> viewModel.toggleHide(id, h) },
                     onThemeModeChange = { viewModel.setThemeMode(it) },
