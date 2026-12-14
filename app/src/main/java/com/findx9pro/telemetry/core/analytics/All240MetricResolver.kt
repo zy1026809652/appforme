@@ -127,7 +127,7 @@ class All240MetricResolver @Inject constructor() {
                 "M011", "M012" -> w.shizuku.maxCoreMhz?.let {
                     live("$it", "MHz", "8 核活跃频点：${w.shizuku.cpuFreqsMhz.joinToString("/")}")
                 } ?: live("${w.ext.cpuCores}", "核", "天玑 9500 逻辑核心在线（频点需 Shizuku）")
-                "M013", "M014" -> live(fmt1(w.ext.ramUsedPct), "%", "LPDDR5X 已用 ${w.ext.ramTotalMb - w.ext.ramAvailMb} / ${w.ext.ramTotalMb} MB")
+                "M013", "M014" -> live(fmt1(w.ext.ramUsedPct.toDouble()), "%", "LPDDR5X 已用 ${w.ext.ramTotalMb - w.ext.ramAvailMb} / ${w.ext.ramTotalMb} MB")
                 "M015" -> live("${w.ext.ramAvailMb}", "MB", if (w.ext.lowMemory) "系统内存紧张" else "LPDDR5X 可用物理内存充裕")
                 "M016", "M017", "M018" -> w.ufs?.takeIf { it.nativeLoaded && it.seqReadMBs > 0f }?.let { r ->
                     when (id) {
@@ -136,7 +136,7 @@ class All240MetricResolver @Inject constructor() {
                         else -> live(fmt0(r.rand4kReadIops.toDouble()), "IOPS", "UFS 4.1 4KB 随机读实测", LabMetricAction.RUN_UFS_BENCH)
                     }
                 } ?: waiting("点击实测", "", "通过 NDK C++ O_DIRECT 绕过缓存直测 UFS 4.1", LabMetricAction.RUN_UFS_BENCH)
-                "M019" -> live(fmt1(w.ext.storageFreeGb), "GB", "UFS 4.1 总容量 ${fmt0(w.ext.storageTotalGb)} GB（已用 ${fmt1(w.ext.storageUsedPct)}%）")
+                "M019" -> live(fmt1(w.ext.storageFreeGb), "GB", "UFS 4.1 总容量 ${fmt0(w.ext.storageTotalGb)} GB（已用 ${fmt1(w.ext.storageUsedPct.toDouble())}%）")
                 else -> live(w.manifest?.kernelVersion?.take(16) ?: "6.12.69", "", "页大小 ${w.manifest?.pageSizeBytes ?: 4096} B")
             }
 
@@ -366,7 +366,7 @@ class All240MetricResolver @Inject constructor() {
             22 -> when (id) {
                 "M211", "M212" -> live(if (w.pearsonReady) "已就绪" else "${w.sampleCount}/30", "", "本地多维硬件相关性矩阵样本进度")
                 "M213", "M214" -> live("${w.snapshotCount}", "份", "ColorOS OTA 历史硬件快照存证", LabMetricAction.RESCAN_HAL)
-                else -> live(fmt1(w.ext.storageUsedPct), "%", "UFS 4.1 剩余 ${fmt1(w.ext.storageFreeGb)} GB · 电池温度 ${fmt1(w.battery.tempC)}°C")
+                else -> live(fmt1(w.ext.storageUsedPct.toDouble()), "%", "UFS 4.1 剩余 ${fmt1(w.ext.storageFreeGb)} GB · 电池温度 ${fmt1(w.battery.tempC)}°C")
             }
 
             // Module 23 (M221-M230): Creative Life Physics & Cross-Sensor Experiments
